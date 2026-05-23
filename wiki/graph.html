@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Codebase Graph — LendWise AI LOS</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/vis/4.21.0/vis.min.js"></script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/vis/4.21.0/vis.min.css"/>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:#0d1117;font-family:'Segoe UI',monospace}
+  #graph{width:100vw;height:100vh}
+  #panel{position:fixed;top:12px;left:12px;background:#161b22;color:#c9d1d9;
+         padding:14px 16px;border-radius:8px;border:1px solid #30363d;
+         font-size:13px;max-width:280px;z-index:10}
+  #panel h2{color:#58a6ff;font-size:15px;margin-bottom:8px}
+  #detail{margin-top:10px;border-top:1px solid #30363d;padding-top:10px;
+          font-size:12px;color:#8b949e;min-height:40px}
+  #search{position:fixed;top:12px;right:12px;background:#161b22;
+          border:1px solid #30363d;color:#c9d1d9;padding:8px 12px;
+          border-radius:6px;font-size:13px;width:200px;z-index:10}
+  #search:focus{outline:none;border-color:#58a6ff}
+  #legend{position:fixed;bottom:16px;left:12px;background:#161b22;
+          border:1px solid #30363d;border-radius:8px;padding:12px;
+          font-size:11px;color:#8b949e;z-index:10}
+  .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px}
+</style>
+</head>
+<body>
+<div id="panel">
+  <h2>🌐 Codebase Wiki Graph</h2>
+  <div id="stats"></div>
+  <div id="detail">Click a node to inspect</div>
+</div>
+<input id="search" placeholder="Search nodes…" oninput="doSearch(this.value)"/>
+<div id="graph"></div>
+<div id="legend"></div>
+<script>
+const COLORS={api:'#4E79A7',auth:'#E15759',domain:'#59A14F',utils:'#F28E2B',
+              config:'#EDC948',infra:'#76B7B2',other:'#BAB0AC'};
+
+const RAW_NODES = [
+ {id:'LoanParser',label:'LoanParser',layer:'domain',type:'module',file:'src/lib/loan-parser.ts',degree:5,summary:'Regex extraction of loan fields; the shared ParsedLoanData contract.'},
+ {id:'BREEngine',label:'BREEngine',layer:'domain',type:'module',file:'src/lib/bre-engine.ts',degree:8,summary:'Business Rules Engine — instant zero-LLM eligibility verdict.'},
+ {id:'WorkflowEngine',label:'WorkflowEngine',layer:'domain',type:'module',file:'src/lib/workflow-engine.ts',degree:3,summary:'Guided-onboarding state machine; decides the next question.'},
+ {id:'ChatRoute',label:'ChatRoute',layer:'api',type:'API route',file:'src/app/api/chat/route.ts',degree:8,summary:'3-mode chat endpoint (parse/narrate/question); backend hub.'},
+ {id:'PoliciesRoute',label:'PoliciesRoute',layer:'api',type:'API route',file:'src/app/api/policies/route.ts',degree:1,summary:'CRUD for credit-policy markdown files.'},
+ {id:'OcrRoute',label:'OcrRoute',layer:'api',type:'API route',file:'src/app/api/ocr/route.ts',degree:1,summary:'Stub document-OCR endpoint returning mock data.'},
+ {id:'OrchestratorRoute',label:'OrchestratorRoute',layer:'api',type:'API route',file:'src/app/api/orchestrator/route.ts',degree:1,summary:'Stub end-to-end decisioning endpoint returning mock data.'},
+ {id:'TestConnectionRoute',label:'TestConnectionRoute',layer:'api',type:'API route',file:'src/app/api/test-connection/route.ts',degree:1,summary:'Pings the configured LLM provider to verify connectivity.'},
+ {id:'ChatArea',label:'ChatArea',layer:'api',type:'component',file:'src/components/chat-area.tsx',degree:6,summary:'Conversational loan-onboarding UI; the primary screen.'},
+ {id:'BRECard',label:'BRECard',layer:'api',type:'component',file:'src/components/chat-area.tsx',degree:2,summary:'Visual eligibility-result card shown in chat.'},
+ {id:'MainDashboard',label:'MainDashboard',layer:'api',type:'component',file:'src/components/main-dashboard.tsx',degree:7,summary:'Authenticated app shell; routes to five UI panels.'},
+ {id:'AppSidebar',label:'AppSidebar',layer:'api',type:'component',file:'src/components/sidebar.tsx',degree:2,summary:'Navigation rail; theme toggle and logout.'},
+ {id:'StructuredForm',label:'StructuredForm',layer:'api',type:'component',file:'src/components/structured-form.tsx',degree:3,summary:'Classic fielded application form; saves to Supabase.'},
+ {id:'PolicyManager',label:'PolicyManager',layer:'api',type:'component',file:'src/components/policy-manager.tsx',degree:3,summary:'Credit-policy file browser and markdown editor.'},
+ {id:'SettingsPanel',label:'SettingsPanel',layer:'config',type:'component',file:'src/components/settings-panel.tsx',degree:4,summary:'LLM provider/model/key configuration via localStorage.'},
+ {id:'MyApplications',label:'MyApplications',layer:'api',type:'component',file:'src/components/my-applications.tsx',degree:2,summary:'Lists the user’s saved loan applications from Supabase.'},
+ {id:'HomePage',label:'HomePage',layer:'api',type:'page',file:'src/app/page.tsx',degree:5,summary:'Root route; auth gate then renders the dashboard.'},
+ {id:'RootLayout',label:'RootLayout',layer:'config',type:'layout',file:'src/app/layout.tsx',degree:0,summary:'Top-level layout; fonts, metadata, theme provider.'},
+ {id:'LoginPage',label:'LoginPage',layer:'auth',type:'page',file:'src/app/login/page.tsx',degree:2,summary:'Email/password login screen.'},
+ {id:'LoginActions',label:'LoginActions',layer:'auth',type:'server actions',file:'src/app/login/actions.ts',degree:1,summary:'login / signup Supabase server actions.'},
+ {id:'AdminDashboard',label:'AdminDashboard',layer:'api',type:'page',file:'src/app/admin/page.tsx',degree:6,summary:'/admin configuration overview with metric cards.'},
+ {id:'Middleware',label:'Middleware',layer:'auth',type:'middleware',file:'src/middleware.ts',degree:3,summary:'Edge middleware; refreshes the Supabase session per request.'},
+ {id:'SupabaseMiddleware',label:'SupabaseMiddleware',layer:'auth',type:'module',file:'src/utils/supabase/middleware.ts',degree:3,summary:'updateSession cookie-bound Supabase server client.'},
+ {id:'SupabaseServerClient',label:'SupabaseServerClient',layer:'auth',type:'module',file:'src/utils/supabase/server.ts',degree:5,summary:'Supabase client factory for server components/actions.'},
+ {id:'SupabaseBrowserClient',label:'SupabaseBrowserClient',layer:'auth',type:'module',file:'src/utils/supabase/client.ts',degree:5,summary:'Supabase client factory for client components.'}
+];
+
+const RAW_EDGES = [
+ {from:'LoanParser',to:'ChatRoute'},{from:'LoanParser',to:'BREEngine'},{from:'LoanParser',to:'WorkflowEngine'},
+ {from:'BREEngine',to:'LoanParser'},{from:'BREEngine',to:'ChatRoute'},{from:'BREEngine',to:'BRECard'},{from:'BREEngine',to:'PolicyManager'},{from:'BREEngine',to:'AdminDashboard'},
+ {from:'WorkflowEngine',to:'LoanParser'},{from:'WorkflowEngine',to:'ChatRoute'},{from:'WorkflowEngine',to:'ChatArea'},
+ {from:'ChatRoute',to:'LoanParser'},{from:'ChatRoute',to:'BREEngine'},{from:'ChatRoute',to:'WorkflowEngine'},{from:'ChatRoute',to:'ChatArea'},{from:'ChatRoute',to:'SettingsPanel'},
+ {from:'PoliciesRoute',to:'PolicyManager'},{from:'PoliciesRoute',to:'BREEngine'},
+ {from:'OcrRoute',to:'AdminDashboard'},
+ {from:'OrchestratorRoute',to:'BREEngine'},{from:'OrchestratorRoute',to:'ChatRoute'},{from:'OrchestratorRoute',to:'AdminDashboard'},
+ {from:'TestConnectionRoute',to:'ChatRoute'},{from:'TestConnectionRoute',to:'SettingsPanel'},
+ {from:'ChatArea',to:'ChatRoute'},{from:'ChatArea',to:'LoanParser'},{from:'ChatArea',to:'BREEngine'},{from:'ChatArea',to:'WorkflowEngine'},{from:'ChatArea',to:'BRECard'},{from:'ChatArea',to:'MainDashboard'},{from:'ChatArea',to:'SettingsPanel'},
+ {from:'BRECard',to:'BREEngine'},{from:'BRECard',to:'ChatArea'},
+ {from:'MainDashboard',to:'AppSidebar'},{from:'MainDashboard',to:'ChatArea'},{from:'MainDashboard',to:'StructuredForm'},{from:'MainDashboard',to:'MyApplications'},{from:'MainDashboard',to:'PolicyManager'},{from:'MainDashboard',to:'SettingsPanel'},{from:'MainDashboard',to:'HomePage'},
+ {from:'AppSidebar',to:'SupabaseBrowserClient'},{from:'AppSidebar',to:'MainDashboard'},
+ {from:'StructuredForm',to:'SupabaseBrowserClient'},{from:'StructuredForm',to:'MainDashboard'},{from:'StructuredForm',to:'LoanParser'},{from:'StructuredForm',to:'BREEngine'},
+ {from:'PolicyManager',to:'PoliciesRoute'},{from:'PolicyManager',to:'MainDashboard'},{from:'PolicyManager',to:'BREEngine'},{from:'PolicyManager',to:'ChatRoute'},
+ {from:'SettingsPanel',to:'TestConnectionRoute'},{from:'SettingsPanel',to:'MainDashboard'},{from:'SettingsPanel',to:'ChatArea'},{from:'SettingsPanel',to:'ChatRoute'},
+ {from:'MyApplications',to:'SupabaseBrowserClient'},{from:'MyApplications',to:'MainDashboard'},{from:'MyApplications',to:'StructuredForm'},{from:'MyApplications',to:'ChatArea'},
+ {from:'HomePage',to:'SupabaseServerClient'},{from:'HomePage',to:'MainDashboard'},{from:'HomePage',to:'Middleware'},
+ {from:'RootLayout',to:'HomePage'},{from:'RootLayout',to:'LoginPage'},{from:'RootLayout',to:'AdminDashboard'},
+ {from:'LoginPage',to:'LoginActions'},{from:'LoginPage',to:'HomePage'},{from:'LoginPage',to:'Middleware'},
+ {from:'LoginActions',to:'SupabaseServerClient'},{from:'LoginActions',to:'LoginPage'},
+ {from:'AdminDashboard',to:'SupabaseServerClient'},{from:'AdminDashboard',to:'OrchestratorRoute'},{from:'AdminDashboard',to:'OcrRoute'},
+ {from:'Middleware',to:'SupabaseMiddleware'},{from:'Middleware',to:'HomePage'},{from:'Middleware',to:'AdminDashboard'},
+ {from:'SupabaseMiddleware',to:'Middleware'},{from:'SupabaseMiddleware',to:'SupabaseServerClient'},{from:'SupabaseMiddleware',to:'SupabaseBrowserClient'},
+ {from:'SupabaseServerClient',to:'HomePage'},{from:'SupabaseServerClient',to:'AdminDashboard'},{from:'SupabaseServerClient',to:'LoginActions'},{from:'SupabaseServerClient',to:'SupabaseBrowserClient'},{from:'SupabaseServerClient',to:'SupabaseMiddleware'},
+ {from:'SupabaseBrowserClient',to:'AppSidebar'},{from:'SupabaseBrowserClient',to:'StructuredForm'},{from:'SupabaseBrowserClient',to:'MyApplications'},{from:'SupabaseBrowserClient',to:'SupabaseServerClient'},{from:'SupabaseBrowserClient',to:'SupabaseMiddleware'}
+];
+
+const layers=[...new Set(RAW_NODES.map(n=>n.layer||'other'))];
+document.getElementById('legend').innerHTML=
+  layers.map(l=>`<div style="margin:3px 0"><span class="dot" style="background:${COLORS[l]||COLORS.other}"></span>${l}</div>`).join('');
+
+document.getElementById('stats').innerHTML=
+  `${RAW_NODES.length} nodes · ${RAW_EDGES.length} edges`;
+
+const nodes=new vis.DataSet(RAW_NODES.map(n=>({
+  id:n.id, label:n.label,
+  title:`<b>${n.label}</b><br><i>${n.type||''}</i><br>${n.file||''}`,
+  color:{background:COLORS[n.layer]||COLORS.other,border:'#1a1a2e',
+         highlight:{background:'#FFD700',border:'#1a1a2e'}},
+  size:Math.max(10,(n.degree||1)*6),
+  font:{color:'#fff',size:n.degree>3?14:12},
+  borderWidth:n.degree>4?3:1,
+})));
+
+const edges=new vis.DataSet(RAW_EDGES.map((e,i)=>({
+  id:i,from:e.from,to:e.to,arrows:'to',
+  color:{color:'#333',opacity:0.8},
+  smooth:{type:'continuous',roundness:0.3},
+})));
+
+const net=new vis.Network(
+  document.getElementById('graph'),{nodes,edges},
+  {physics:{solver:'forceAtlas2Based',
+    forceAtlas2Based:{gravitationalConstant:-55,springLength:130,damping:0.5},
+    stabilization:{iterations:250}},
+   interaction:{hover:true,keyboard:true,tooltipDelay:150}}
+);
+
+net.on('click',p=>{
+  if(!p.nodes.length)return;
+  const n=RAW_NODES.find(x=>x.id===p.nodes[0]);
+  document.getElementById('detail').innerHTML=
+    `<b style="color:#c9d1d9">${n.label}</b><br>`+
+    `<span style="color:#58a6ff">${n.type||''}</span><br>`+
+    `<span style="color:#8b949e">${n.file||''}</span>`+
+    (n.summary?`<br><br>${n.summary}`:'');
+});
+
+function doSearch(q){
+  if(!q){nodes.update(RAW_NODES.map(n=>({id:n.id,hidden:false})));return;}
+  nodes.update(RAW_NODES.map(n=>({id:n.id,hidden:!n.label.toLowerCase().includes(q.toLowerCase())})));
+}
+</script>
+</body>
+</html>

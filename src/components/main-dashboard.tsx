@@ -5,11 +5,11 @@ import { AppSidebar } from '@/components/sidebar'
 import { ChatArea } from '@/components/chat-area'
 import { StructuredForm } from '@/components/structured-form'
 import { MyApplications } from '@/components/my-applications'
-import { SettingsPanel } from '@/components/settings-panel'
+import { SetupWizard } from '@/components/setup-wizard'
 import { PolicyManager } from '@/components/policy-manager'
 
 export function MainDashboard({ userEmail }: { userEmail: string | undefined }) {
-    const [mode, setMode] = useState<'chat' | 'form' | 'applications' | 'policies' | 'settings'>('chat')
+    const [mode, setMode] = useState<'chat' | 'form' | 'applications' | 'policies' | 'setup'>('chat')
 
     return (
         <div className="flex h-screen bg-background overflow-hidden w-full">
@@ -18,7 +18,7 @@ export function MainDashboard({ userEmail }: { userEmail: string | undefined }) 
             {mode === 'form' && <StructuredForm />}
             {mode === 'applications' && <MyApplications userEmail={userEmail} />}
             {mode === 'policies' && <PolicyManager />}
-            {mode === 'settings' && <SettingsPanel />}
+            {mode === 'setup' && <SetupWizard />}
         </div>
     )
 }

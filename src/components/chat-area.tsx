@@ -5,19 +5,23 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
     Send, Bot, User, Mic, MicOff, CheckCircle2, XCircle,
-    AlertTriangle, Minus, ChevronRight, Loader2, BarChart3, RefreshCw
+    AlertTriangle, Minus, ChevronRight, Loader2, BarChart3, RefreshCw, ClipboardList
 } from 'lucide-react'
 import type { ParsedLoanData } from '@/lib/loan-parser'
 import type { BREResult, RuleResult, RuleStatus } from '@/lib/bre-engine'
 import type { WorkflowState, WorkflowStep } from '@/lib/workflow-engine'
+import { ASSET_JOURNEY, ASSET_META, AssetScreenId, AssetResult } from '@/lib/asset-registry'
+import { ASSET_COMPONENTS, AssetCompletedBadge } from '@/components/assets'
 
 // ── Types ──────────────────────────────────────────────────────────
-type MessageRole = 'user' | 'assistant' | 'system-bre'
+type MessageRole = 'user' | 'assistant' | 'system-bre' | 'system-asset'
 type Message = {
     id: string
     role: MessageRole
     content: string
     breResult?: BREResult
+    assetId?: AssetScreenId
+    assetResult?: AssetResult
 }
 
 // ── BRE Result Card ──────────────────────────────────────────────
@@ -144,6 +148,7 @@ export function ChatArea() {
     const [workflow, setWorkflow] = useState<WorkflowState | null>(null)
     const [currentBRE, setCurrentBRE] = useState<BREResult | null>(null)
     const [elapsedSecs, setElapsedSecs] = useState(0)
+    const [assetResults, setAssetResults] = useState<Partial<Record<AssetScreenId, AssetResult>>>({})
 
     const recognitionRef = useRef<any>(null)
     const messagesEndRef = useRef<HTMLDivElement>(null)
@@ -187,6 +192,33 @@ export function ChatArea() {
         const id = Date.now().toString() + Math.random()
         setMessages(prev => [...prev, { id, role, content, breResult }])
         return id
+    }
+
+    // ── Asset journey (in-chat mini-forms) ──
+    function pushAsset(id: AssetScreenId) {
+        setMessages(prev => [...prev, { id: `${Date.now()}-asset-${id}`, role: 'system-asset', content: '', assetId: id }])
+    }
+
+    function showBRE(bre: BREResult) {
+        setCurrentBRE(bre)
+        setMessages(prev => [...prev, { id: `${Date.now()}-bre`, role: 'system-bre', content: '', breResult: bre }])
+        if (bre.verdict === 'APPROVED' || bre.verdict === 'REFER') {
+            addMessage('assistant', "Let's complete the application — please review the loan offer below.")
+            setTimeout(() => pushAsset('offer'), 500)
+        }
+    }
+
+    function handleAssetComplete(msgId: string, id: AssetScreenId, result: AssetResult) {
+        setAssetResults(prev => ({ ...prev, [id]: result }))
+        setMessages(prev => prev.map(m => (m.id === msgId ? { ...m, assetResult: result } : m)))
+        if (id === 'offer' && result.accepted === false) {
+            addMessage('assistant', 'Understood — the offer has been declined. You can restart the application anytime.')
+            return
+        }
+        addMessage('assistant', `✅ ${ASSET_META[id].ack}.`)
+        const next = ASSET_JOURNEY[ASSET_JOURNEY.indexOf(id) + 1]
+        if (next) setTimeout(() => pushAsset(next), 500)
+        else addMessage('assistant', '🎉 The loan application journey is complete — the amount has been disbursed.')
     }
 
     function getLLMSettings() {
@@ -344,9 +376,7 @@ export function ChatArea() {
 
             // If BRE ran, show result card
             if (bre && bre.verdict !== 'INCOMPLETE') {
-                setCurrentBRE(bre)
-                const breId = Date.now().toString() + '-bre'
-                setMessages(prev => [...prev, { id: breId, role: 'system-bre', content: '', breResult: bre }])
+                showBRE(bre)
             } else if (wf.nextStep) {
                 // Ask next guided question (NO LLM)
                 const step = wf.nextStep
@@ -354,10 +384,7 @@ export function ChatArea() {
             } else if (wf.isComplete && !bre) {
                 // Trigger BRE explicitly when workflow done
                 const { bre: finalBRE } = await runParseAndBRE('', merged)
-                if (finalBRE) {
-                    setCurrentBRE(finalBRE)
-                    setMessages(prev => [...prev, { id: Date.now().toString() + '-bre', role: 'system-bre', content: '', breResult: finalBRE }])
-                }
+                if (finalBRE) showBRE(finalBRE)
             }
 
             // If the text doesn't look like data input, it's a question — ask LLM
@@ -384,8 +411,7 @@ export function ChatArea() {
             setWorkflow(wf)
             setIsLoading(false)
             if (bre && bre.verdict !== 'INCOMPLETE') {
-                setCurrentBRE(bre)
-                setMessages(prev => [...prev, { id: Date.now().toString() + '-bre', role: 'system-bre', content: '', breResult: bre }])
+                showBRE(bre)
             } else if (wf.nextStep) {
                 addMessage('assistant', wf.nextStep.question)
             }
@@ -417,6 +443,22 @@ export function ChatArea() {
                                         result={m.breResult}
                                         onNarrate={() => narrateResult(m.breResult!, loanData)}
                                     />
+                                </div>
+                            )
+                        }
+                        if (m.role === 'system-asset' && m.assetId) {
+                            const AssetComp = ASSET_COMPONENTS[m.assetId]
+                            return (
+                                <div key={m.id} className="flex gap-3 justify-start">
+                                    <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center shrink-0 mt-1">
+                                        <ClipboardList className="w-4 h-4 text-primary" />
+                                    </div>
+                                    {m.assetResult
+                                        ? <AssetCompletedBadge id={m.assetId} />
+                                        : <AssetComp
+                                            context={{ loanData, bre: currentBRE, results: assetResults }}
+                                            onComplete={(r) => handleAssetComplete(m.id, m.assetId!, r)}
+                                        />}
                                 </div>
                             )
                         }

@@ -22,8 +22,8 @@ export function AppSidebar({
     onModeChange
 }: {
     userEmail: string | undefined
-    currentMode?: 'chat' | 'form' | 'applications' | 'policies' | 'settings'
-    onModeChange?: (mode: 'chat' | 'form' | 'applications' | 'policies' | 'settings') => void
+    currentMode?: 'chat' | 'form' | 'applications' | 'policies' | 'setup'
+    onModeChange?: (mode: 'chat' | 'form' | 'applications' | 'policies' | 'setup') => void
 }) {
     const { theme, setTheme } = useTheme()
     const router = useRouter()
@@ -78,12 +78,12 @@ export function AppSidebar({
                         Credit Policies
                     </Button>
                     <Button
-                        variant={currentMode === 'settings' ? 'secondary' : 'ghost'}
+                        variant={currentMode === 'setup' ? 'secondary' : 'ghost'}
                         className="justify-start gap-2"
-                        onClick={() => onModeChange?.('settings')}
+                        onClick={() => onModeChange?.('setup')}
                     >
                         <Settings className="w-4 h-4" />
-                        Settings
+                        Setup
                     </Button>
                 </nav>
             </div>
